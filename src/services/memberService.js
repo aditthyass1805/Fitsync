@@ -3,21 +3,55 @@ import { requireSupabase } from './supabase'
 import { throwSupabaseError } from './supabaseError'
 
 const MEMBER_SELECT = 'id,profile_id,trainer_id,membership_type,membership_status,start_date,end_date,profile:profiles(id,full_name,email,phone),trainer:trainers(id,profile:profiles(full_name))'
+const MEMBER_DASHBOARD_SELECT = 'id,profile_id,trainer_id,membership_type,membership_status,start_date,end_date,profile:profiles(id,full_name,email,phone),trainer:trainers(id,specialization,experience_years,profile:profiles(full_name,email))'
 
 const titleCase = value => String(value || '').replace(/_/g, ' ').replace(/\b\w/g, char => char.toUpperCase())
-const normalizeMember = row => ({
-  ...row,
-  full_name: row.profile?.full_name || '',
-  email: row.profile?.email || '',
-  phone: row.profile?.phone || '',
-  status: titleCase(row.membership_status),
-  joined_at: row.start_date,
-  trainer_name: row.trainer?.profile?.full_name || '',
-})
+const normalizeMember = row => {
+  const trainer = row.trainer ? {
+    ...row.trainer,
+    full_name: row.trainer.profile?.full_name || '',
+    email: row.trainer.profile?.email || '',
+    experience: row.trainer.experience_years == null ? '' : `${row.trainer.experience_years} years`,
+    availability: titleCase(row.trainer.availability),
+  } : null
+  return {
+    ...row,
+    full_name: row.profile?.full_name || '',
+    email: row.profile?.email || '',
+    phone: row.profile?.phone || '',
+    status: titleCase(row.membership_status),
+    joined_at: row.start_date,
+    trainer,
+    trainer_name: trainer?.full_name || '',
+  }
+}
 
 export async function getMembers() {
   const { data, error } = await requireSupabase().from('members').select(MEMBER_SELECT).order('start_date', { ascending: false })
   if (error) throwSupabaseError(error, 'load members')
+  return (data || []).map(normalizeMember)
+}
+
+export async function getMemberForProfile(profileId) {
+  if (!profileId) throw new Error('Your signed-in profile ID is unavailable; cannot load its membership.')
+  const { data, error } = await requireSupabase()
+    .from('members')
+    .select(MEMBER_DASHBOARD_SELECT)
+    .eq('profile_id', profileId)
+    .limit(2)
+  if (error) throwSupabaseError(error, 'load your membership and assigned trainer')
+  if (data.length > 1) throw new Error('More than one membership is linked to your profile. Ask an administrator to resolve the duplicate records.')
+  return data[0] ? normalizeMember(data[0]) : null
+}
+
+export async function getMembersForTrainer(trainerId) {
+  if (!trainerId) throw new Error('A trainer ID is required to load assigned members.')
+  const { data, error } = await requireSupabase()
+    .from('members')
+    .select(MEMBER_SELECT)
+    .eq('trainer_id', trainerId)
+    .order('start_date', { ascending: false })
+  if (error) throwSupabaseError(error, 'load members assigned to your trainer profile')
   return (data || []).map(normalizeMember)
 }
 

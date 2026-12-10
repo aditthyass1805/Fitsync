@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import DataTable from '../components/DataTable'
@@ -11,17 +11,24 @@ import { useToast } from '../components/Toast'
 import DataState from '../components/DataState'
 import { useRemoteData } from '../hooks/useRemoteData'
 import { useAuth } from '../context/AuthContext'
-import { deleteMember, getMembers, saveMember } from '../services/memberService'
-import { getTrainers } from '../services/trainerService'
+import { deleteMember, getMembers, getMembersForTrainer, saveMember } from '../services/memberService'
+import { getTrainerForProfile, getTrainers } from '../services/trainerService'
 
 const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const blank = { full_name: '', email: '', phone: '', membership_type: 'Standard', status: 'Active', trainer_id: '', joined_at: dateKey(new Date()) }
-const loadMemberData = async () => {
-  const [members, trainers] = await Promise.all([getMembers(), getTrainers()])
-  return { members, trainers }
-}
 export default function Members() {
   const [query] = useSearchParams()
+  const { user } = useAuth()
+  const loadMemberData = useCallback(async () => {
+    if (user?.role === 'Trainer') {
+      const trainer = await getTrainerForProfile(user.id)
+      if (!trainer) throw new Error('No trainer record is visible for your signed-in profile. Verify trainers.profile_id matches your profile ID and that RLS allows you to read your own trainer record.')
+      const members = await getMembersForTrainer(trainer.id)
+      return { members, trainers: [trainer] }
+    }
+    const [members, trainers] = await Promise.all([getMembers(), getTrainers()])
+    return { members, trainers }
+  }, [user?.id, user?.role])
   const { data, setData, loading, error, reload } = useRemoteData(loadMemberData, { members: [], trainers: [] })
   const { members, trainers } = data
   const [search, setSearch] = useState(() => query.get('q') || '')
@@ -32,7 +39,6 @@ export default function Members() {
   const [remove, setRemove] = useState(null)
   const [saving, setSaving] = useState(false)
   const notify = useToast()
-  const { user } = useAuth()
   const filtered = useMemo(() => members.filter(member => (filter === 'All statuses' || member.status === filter) && `${member.full_name} ${member.email} ${member.phone}`.toLowerCase().includes(search.toLowerCase())), [members, filter, search])
   const showForm = member => { setForm(member ? { ...member } : { ...blank, joined_at: dateKey(new Date()) }); setOpen(true) }
   const submit = async event => {
@@ -67,7 +73,7 @@ export default function Members() {
   return <div className="page-content">
     <div className="page-title-row"><div><p>Keep track of your community and their memberships.</p><span className="subtle-count">{members.length} members total</span></div>{user?.role === 'Admin' && <button className="button primary" onClick={() => showForm()}><Plus size={17} /> Add member</button>}</div>
     <section className="panel data-panel">    <div className="table-toolbar"><SearchBar value={search} onChange={setSearch} placeholder="Search members..." /><select className="filter-select" value={filter} onChange={event => setFilter(event.target.value)}><option>All statuses</option><option>Active</option><option>Pending</option><option>Expired</option></select><button className="icon-btn filter-more" aria-label="Reset filters" title="Reset filters" onClick={() => { setSearch(''); setFilter('All statuses') }}><MoreHorizontal size={19} /></button></div>
-      <DataTable columns={columns} rows={filtered} emptyMessage="Try changing your search or add your first member." />
+      <DataTable columns={columns} rows={filtered} emptyMessage={user?.role === 'Trainer' ? 'No assigned members are visible. If you expect members, verify their trainer assignment and your RLS policies.' : 'Try changing your search or add your first member.'} />
       <div className="table-footer">Showing <strong>{filtered.length}</strong> of <strong>{members.length}</strong> members<span>Live Supabase data · access follows your role</span></div>
     </section>
     <Modal open={open} title={form.id ? 'Edit member' : 'Add a member'} onClose={() => setOpen(false)}>

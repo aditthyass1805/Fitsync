@@ -2,6 +2,8 @@ const policyHints = [
   [/load your profile/i, 'a SELECT policy on profiles for the authenticated user id'],
   [/look up a profile by email/i, 'a SELECT policy on public.profiles that lets an authenticated Admin read the matching role-appropriate profile (Trainer for trainer creation) while preserving users’ own-profile access'],
   [/update your profile/i, 'an UPDATE policy on profiles restricted to the authenticated user own id, plus SELECT access for the returned row'],
+  [/load members assigned to your trainer profile/i, 'SELECT on members rows where trainer_id matches the authenticated trainer profile, plus SELECT on those members’ profiles rows'],
+  [/load your trainer profile/i, 'SELECT on the authenticated user’s own trainers row (trainers.profile_id = auth.uid()) and its own profiles row'],
   [/load members/i, 'SELECT access to members and the related profiles/trainers rows exposed by this query'],
   [/create a membership/i, 'INSERT on members and SELECT access to the inserted row and its selected profile/trainer relationships'],
   [/update a membership/i, 'UPDATE on members and SELECT access to the returned row and its selected relationships'],

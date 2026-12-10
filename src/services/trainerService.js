@@ -5,7 +5,7 @@ import { throwSupabaseError } from './supabaseError'
 const TRAINER_SELECT = 'id,profile_id,specialization,experience_years,availability,profile:profiles(id,full_name,email,phone)'
 const titleCase = value => String(value || '').replace(/_/g, ' ').replace(/\b\w/g, char => char.toUpperCase())
 
-const normalizeTrainer = row => {
+function normalizeTrainer(row) {
   const fullName = row.profile?.full_name || ''
   return {
     ...row,
@@ -29,6 +29,18 @@ export async function getTrainers() {
   const { data, error } = await requireSupabase().from('trainers').select(TRAINER_SELECT)
   if (error) throwSupabaseError(error, 'load trainers')
   return (data || []).map(normalizeTrainer)
+}
+
+export async function getTrainerForProfile(profileId) {
+  if (!profileId) throw new Error('Your signed-in profile ID is unavailable; cannot load the trainer profile.')
+  const { data, error } = await requireSupabase()
+    .from('trainers')
+    .select(TRAINER_SELECT)
+    .eq('profile_id', profileId)
+    .limit(2)
+  if (error) throwSupabaseError(error, 'load your trainer profile')
+  if (data.length > 1) throw new Error('More than one trainer record is linked to your profile. Ask an administrator to resolve the duplicate records.')
+  return data[0] ? normalizeTrainer(data[0]) : null
 }
 
 export async function saveTrainer(trainer) {
